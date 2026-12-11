@@ -224,7 +224,7 @@ button.danger { background: var(--danger); }
 }
 .tabbar a {
   flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0;
-  color: var(--muted); text-decoration: none; font-size: 0.7rem; font-weight: 700; border-radius: 16px;
+  color: var(--muted); text-decoration: none; font-size: 0.66rem; font-weight: 700; border-radius: 16px;
   transition: color 0.15s;
 }
 .tabbar a.active { color: var(--accent); }
@@ -406,6 +406,24 @@ button.link.danger-text { color: var(--danger); }
 .grid-head .col-amount button.sort { text-align: right; }
 .bill.paid .col-date, .bill.paid .col-account { opacity: 0.6; }
 .ended { margin-top: 8px; }
-.pay-table { --cols: 64px minmax(0, 1fr) minmax(0, 1.1fr) 84px; }
+.pay-table { --cols: 52px minmax(0, 1fr) minmax(0, 1.1fr) 84px; }
 .pay-table .grid-open { padding: 11px 12px; }
 .pay-table .grid-head > span { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.budget-table { --cols: minmax(0, 1fr) 62px 62px 54px 62px; font-size: 0.82rem; }
+.budget-table .grid-head, .budget-table .grid-open { column-gap: 6px; }
+.budget-table .grid-open { padding: 10px 12px; }
+.budget-table .col-name .meter { margin-top: 6px; height: 5px; }
+.budget-table .col-name .bill-name { display: flex; align-items: center; gap: 6px; }
+.grid-total { font-weight: 700; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
+.budget-table { --cols: minmax(0, 1fr) 54px 50px 50px 54px; }
+.col-name .small { display: flex; gap: 6px; min-width: 0; }
+.col-name .small > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-name .status { flex: none; }
+.account-inline { display: none; }
+/* Phones: the account moves under the bill name so the name has room. */
+@media (max-width: 460px) {
+  .bill-table, .recurring-table { --cols: minmax(0, 1fr) 50px 74px; }
+  .bill-table .col-account, .recurring-table .col-account { display: none; }
+  .account-inline { display: inline; }
+  .account-inline:has(+ .status)::after { content: ' ·'; }
+}

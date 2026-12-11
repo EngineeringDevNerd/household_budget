@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { addMonths, formatMonth, formatShortDate, monthStart, todayISO } from '../../lib/dates'
+import { addMonths, formatMonth, formatMonthDay, monthStart, todayISO } from '../../lib/dates'
 import { formatCents } from '../../lib/money'
 import { CategoryDot } from '../../components/CategoryDot'
 import { supabase } from '../../lib/supabase'
@@ -215,7 +215,10 @@ export function RecurringView() {
                       <button className="grid-open" onClick={() => open(t)} aria-label={`Edit ${t.name}`}>
                         <span className="col-name" role="cell">
                           <span className="bill-name">{t.name}</span>
-                          <span className="small muted">{next ? `Next ${formatShortDate(next.due_date)}` : 'Nothing due yet'}</span>
+                          <span className="small muted">
+                            <span className="account-inline">{accountName(t.default_account_id) || 'No account'}</span>
+                            <span className="status">{next ? `Next ${formatMonthDay(next.due_date)}` : 'Nothing due yet'}</span>
+                          </span>
                         </span>
                         <span className="col-date" role="cell">
                           {dueText(t)}

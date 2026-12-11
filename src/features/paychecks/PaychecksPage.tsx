@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { TopBar } from '../../components/TopBar'
-import { addMonths, formatMonth, formatShortDate, monthStart, todayISO } from '../../lib/dates'
+import { addMonths, formatMonth, formatMonthDay, formatShortDate, monthStart, todayISO } from '../../lib/dates'
 import { centsToInput, formatCents, parseDollarsToCents } from '../../lib/money'
 import { supabase } from '../../lib/supabase'
 import { usePaychecks, type Paycheck, type PaychecksData } from './usePaychecks'
@@ -83,7 +83,7 @@ export function PaychecksPage() {
           <ul className="grid-rows">
             {data.paychecks.map((p) => {
               const status = p.received_on
-                ? `Received ${formatShortDate(p.received_on)}`
+                ? `Received ${formatMonthDay(p.received_on)}`
                 : p.pay_date < data.today
                   ? 'Not marked'
                   : 'Expected'
@@ -91,7 +91,7 @@ export function PaychecksPage() {
                 <li key={p.id} className="bill" role="row">
                   <button className="grid-open" onClick={() => setEditing(p)} aria-label={`Edit pay on ${p.pay_date}`}>
                     <span className="col-date" role="cell">
-                      {formatShortDate(p.pay_date)}
+                      {formatMonthDay(p.pay_date)}
                     </span>
                     <span className="col-account" role="cell">
                       {p.pay_schedules.name}

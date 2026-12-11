@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { addMonths, formatMonth, formatShortDate, monthStart, todayISO } from '../../lib/dates'
+import { addMonths, formatMonth, formatMonthDay, monthStart, todayISO } from '../../lib/dates'
 import { formatCents } from '../../lib/money'
 import { TopBar } from '../../components/TopBar'
 import { ProgressRing } from '../../components/ProgressRing'
@@ -333,7 +333,7 @@ function BillRow({ bill, today, account, onCheck, onEdit, leaving }: RowProps) {
   const overdue = !paid && bill.due_date < today
   const statusText = paid
     ? bill.paid_date
-      ? `Paid ${formatShortDate(bill.paid_date)}`
+      ? `Paid ${formatMonthDay(bill.paid_date)}`
       : 'Paid'
     : overdue
       ? 'Overdue'
@@ -359,10 +359,15 @@ function BillRow({ bill, today, account, onCheck, onEdit, leaving }: RowProps) {
         <button className="grid-open" onClick={() => onEdit(bill)} aria-label={`Edit ${bill.name}`}>
           <span className="col-name" role="cell">
             <span className="bill-name">{bill.name}</span>
-            {statusText && <span className={overdue ? 'small danger-text' : 'small muted'}>{statusText}</span>}
+            <span className="small muted">
+              <span className="account-inline">{account || 'No account'}</span>
+              {statusText && (
+                <span className={overdue ? 'danger-text status' : 'status'}>{statusText}</span>
+              )}
+            </span>
           </span>
           <span className={overdue ? 'col-date danger-text' : 'col-date'} role="cell">
-            {formatShortDate(bill.due_date)}
+            {formatMonthDay(bill.due_date)}
           </span>
           <span className="col-account muted" role="cell">
             {account || '—'}
