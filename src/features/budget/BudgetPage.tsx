@@ -4,7 +4,7 @@ import { TopBar } from '../../components/TopBar'
 import { CategoryDot } from '../../components/CategoryDot'
 import { supabase } from '../../lib/supabase'
 import { addMonths, formatMonth, monthEnd, monthStart, todayISO } from '../../lib/dates'
-import { centsToInput, formatCents, parseDollarsToCents } from '../../lib/money'
+import { centsToInput, formatCents, formatDollars, parseDollarsToCents } from '../../lib/money'
 import { NO_CATEGORY, spendingByCategory } from './spending'
 
 type Line = {
@@ -139,8 +139,6 @@ export function BudgetPage() {
   const total = lines.reduce((t, l) => t + l.budget_cents, 0)
   const spentTotal = lines.reduce((t, l) => t + l.spent_cents, 0)
   const dueTotal = lines.reduce((t, l) => t + l.due_cents, 0)
-  const budgeted = lines.filter((l) => l.budget_cents > 0)
-  const unbudgeted = lines.filter((l) => l.budget_cents === 0)
 
   return (
     <main className="page">
@@ -161,30 +159,11 @@ export function BudgetPage() {
       </section>
 
       <p className="small">
-        A bill category is budgeted at least what its bills add up to. Tap a category to set a budget. It carries into
-        the months after until you change it.
+        A bill category is budgeted at least what its bills add up to. Tap a row to set its budget. It carries into the
+        months after until you change it. Tap a column name to sort.
       </p>
 
-      {budgeted.length > 0 && (
-        <section className="section">
-          <h2>Budgeted</h2>
-          <ul className="bills">
-            {budgeted.map((l) => (
-              <BudgetRow key={l.category_id} line={l} month={month} onOpen={() => setEditing(l)} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {unbudgeted.length > 0 && (
-        <section className="section">
-          <h2>No budget yet</h2>
-          <ul className="bills">
-            {unbudgeted.map((l) => (
-              <BudgetRow key={l.category_id} line={l} month={month} onOpen={() => setEditing(l)} />
-            ))}
-          </ul>
-        </section>
-      )}
+      <BudgetTable lines={lines} month={month} onOpen={setEditing} />
 
       <p className="small">
         Card payments and other transfers aren’t budgeted, so nothing counts twice.{' '}
@@ -206,22 +185,6 @@ export function BudgetPage() {
   )
 }
 
-function describe(l: Line, month: string): string {
-  const parts: string[] = []
-  if (l.spent_cents !== 0 || l.due_cents > 0) {
-    parts.push(`Spent ${formatCents(l.spent_cents)}${l.due_cents > 0 ? ` · ${formatCents(l.due_cents)} due` : ''}`)
-  }
-  if (l.bills_cents > 0) parts.push(`Bills ${formatCents(l.bills_cents)}`)
-  if (l.set_cents !== null) {
-    parts.push(
-      l.set_month === month
-        ? `Set to ${formatCents(l.set_cents)}`
-        : `${formatCents(l.set_cents)} carried from ${formatMonth(l.set_month!).split(' ')[0]}`,
-    )
-  }
-  return parts.join(' · ') || 'Tap to set a budget'
-}
-
 // Solid = spent, light = bills still due, against the budget. Turns red
 // once spent + due goes past the budget.
 function Meter({ spent, due, budget }: { spent: number; due: number; budget: number }) {
@@ -240,36 +203,124 @@ function Meter({ spent, due, budget }: { spent: number; due: number; budget: num
   )
 }
 
-function BudgetRow({ line, month, onOpen }: { line: Line; month: string; onOpen: () => void }) {
-  const editable = line.category_id !== NO_CATEGORY
-  const body = (
-    <span className="budget-line">
-      <span className="budget-top">
-        <span className="bill-main">
-          <span className="bill-name">
-            {editable && <CategoryDot id={line.category_id} />}
-            {line.name}
-            {!line.is_active && <span className="muted small"> (hidden)</span>}
-          </span>
-          <span className="muted small">
-            {editable ? describe(line, month) : `Spent ${formatCents(line.spent_cents)} · categorize it on Transactions`}
-          </span>
-        </span>
-        <span className="bill-amount">{line.budget_cents ? formatCents(line.budget_cents) : '—'}</span>
-      </span>
-      <Meter spent={line.spent_cents} due={line.due_cents} budget={line.budget_cents} />
-    </span>
-  )
+type SortKey = 'name' | 'budget' | 'spent' | 'due' | 'left'
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: 'name', label: 'Category' },
+  { key: 'budget', label: 'Budget' },
+  { key: 'spent', label: 'Spent' },
+  { key: 'due', label: 'Due' },
+  { key: 'left', label: 'Left' },
+]
+const leftOf = (l: Line) => l.budget_cents - l.spent_cents - l.due_cents
+
+// One row per category: budget, spent, bills still due and what's left,
+// with totals at the bottom. Tap a row to set its budget.
+function BudgetTable({ lines, month, onOpen }: { lines: Line[]; month: string; onOpen: (l: Line) => void }) {
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'budget', desc: true })
+  const value = (l: Line): string | number =>
+    sort.key === 'name'
+      ? l.name.toLowerCase()
+      : sort.key === 'budget'
+        ? l.budget_cents
+        : sort.key === 'spent'
+          ? l.spent_cents
+          : sort.key === 'due'
+            ? l.due_cents
+            : leftOf(l)
+  const sorted = [...lines].sort((a, b) => {
+    const x = value(a)
+    const y = value(b)
+    const c = x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)
+    return sort.desc ? -c : c
+  })
+  const total = (f: (l: Line) => number) => lines.reduce((t, l) => t + f(l), 0)
+  const totalLeft = total(leftOf)
+
+  if (lines.length === 0) return <p className="muted">No categories to budget yet.</p>
+
   return (
-    <li className="bill">
-      {editable ? (
-        <button className="txn-open" onClick={onOpen} aria-label={`Set budget for ${line.name}`}>
-          {body}
-        </button>
-      ) : (
-        body
-      )}
-    </li>
+    <div className="grid-table budget-table" role="table" aria-label={`${formatMonth(month)} budget`}>
+      <div className="grid-head" role="row">
+        {COLUMNS.map((c) => (
+          <span
+            key={c.key}
+            className={c.key === 'name' ? 'col-name' : 'col-amount'}
+            role="columnheader"
+            aria-sort={sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : 'none'}
+          >
+            <button
+              className="sort"
+              onClick={() => setSort({ key: c.key, desc: sort.key === c.key ? !sort.desc : c.key !== 'name' })}
+            >
+              {c.label}
+              {sort.key === c.key && <span aria-hidden="true">{sort.desc ? ' ↓' : ' ↑'}</span>}
+            </button>
+          </span>
+        ))}
+      </div>
+      <ul className="grid-rows">
+        {sorted.map((l) => {
+          const editable = l.category_id !== NO_CATEGORY
+          const left = leftOf(l)
+          const cells = (
+            <>
+              <span className="col-name" role="cell">
+                <span className="bill-name">
+                  {editable && <CategoryDot id={l.category_id} />}
+                  {l.name}
+                </span>
+                {!l.is_active && <span className="small muted">hidden</span>}
+                {!editable && <span className="small muted">categorize on Transactions</span>}
+                {editable && l.set_cents !== null && l.set_month !== month && (
+                  <span className="small muted">from {formatMonth(l.set_month!).split(' ')[0]}</span>
+                )}
+                <Meter spent={l.spent_cents} due={l.due_cents} budget={l.budget_cents} />
+              </span>
+              <span className="col-amount" role="cell">
+                {l.budget_cents ? formatDollars(l.budget_cents) : '—'}
+              </span>
+              <span className="col-amount" role="cell">
+                {formatDollars(l.spent_cents)}
+              </span>
+              <span className="col-amount muted" role="cell">
+                {l.due_cents ? formatDollars(l.due_cents) : '—'}
+              </span>
+              <span className={left < 0 ? 'col-amount danger-text' : 'col-amount ok'} role="cell">
+                {l.budget_cents || left < 0 ? formatDollars(left) : '—'}
+              </span>
+            </>
+          )
+          return (
+            <li key={l.category_id} className="bill" role="row">
+              {editable ? (
+                <button className="grid-open" onClick={() => onOpen(l)} aria-label={`Set budget for ${l.name}`}>
+                  {cells}
+                </button>
+              ) : (
+                <span className="grid-open">{cells}</span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      <div className="grid-open grid-total" role="row">
+        <span className="col-name" role="cell">
+          Total
+        </span>
+        <span className="col-amount" role="cell">
+          {formatDollars(total((l) => l.budget_cents))}
+        </span>
+        <span className="col-amount" role="cell">
+          {formatDollars(total((l) => l.spent_cents))}
+        </span>
+        <span className="col-amount" role="cell">
+          {formatDollars(total((l) => l.due_cents))}
+        </span>
+        <span className={totalLeft < 0 ? 'col-amount danger-text' : 'col-amount'} role="cell">
+          {formatDollars(totalLeft)}
+        </span>
+      </div>
+    </div>
   )
 }
 

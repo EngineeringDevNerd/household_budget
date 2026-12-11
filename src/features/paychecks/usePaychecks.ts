@@ -6,82 +6,57 @@ import type { Tables } from '../../types/database'
 export type Paycheck = Pick<
   Tables<'paychecks'>,
   'id' | 'pay_date' | 'expected_amount_cents' | 'actual_amount_cents' | 'received_on' | 'notes' | 'pay_schedule_id'
-> & { pay_schedules: Pick<Tables<'pay_schedules'>, 'name' | 'covers_bills'> }
-
-export type CheckBill = Pick<
-  Tables<'bill_instances'>,
-  'id' | 'name' | 'due_date' | 'amount_cents' | 'status' | 'paycheck_id' | 'category_id'
->
+> & { pay_schedules: Pick<Tables<'pay_schedules'>, 'name' | 'frequency'> }
 
 export type PaychecksData = {
   today: string
-  from: string
-  through: string
+  month: string
   paychecks: Paycheck[]
-  bills: CheckBill[]
-  transferCategoryIds: Set<string>
-  /** The manual (non bill-covering) schedule Sylvia's pay is entered under. */
-  poolScheduleId: string | null
+  /** The manual schedule pay is entered under by hand (Sylvia's). */
+  manualSchedule: Pick<Tables<'pay_schedules'>, 'id' | 'name'> | null
 }
 
-export function usePaychecks() {
+/** Every paycheck in one month, for everyone. */
+export function usePaychecks(month: string) {
   const [data, setData] = useState<PaychecksData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     if (!supabase) return
     const today = todayISO()
-    const from = monthStart(today)
-    const nextMonth = addMonths(today, 1)
-    const through = monthEnd(nextMonth)
     try {
-      for (const m of [from, nextMonth]) {
+      // Scheduled paychecks exist through next month (further if you look ahead).
+      const fill = new Set([monthStart(today), addMonths(today, 1)])
+      if (month > addMonths(today, 1)) fill.add(month)
+      for (const m of fill) {
         const { error: genError } = await supabase.rpc('generate_month', { p_month: m })
         if (genError) throw genError
       }
 
-      const [paychecks, categories, schedules] = await Promise.all([
+      const [paychecks, schedules] = await Promise.all([
         supabase
           .from('paychecks')
           .select(
-            'id, pay_date, expected_amount_cents, actual_amount_cents, received_on, notes, pay_schedule_id, pay_schedules!inner(name, covers_bills)',
+            'id, pay_date, expected_amount_cents, actual_amount_cents, received_on, notes, pay_schedule_id, pay_schedules!inner(name, frequency)',
           )
-          .gte('pay_date', from)
-          .lte('pay_date', through)
+          .gte('pay_date', month)
+          .lte('pay_date', monthEnd(month))
           .order('pay_date'),
-        supabase.from('categories').select('id, kind'),
-        supabase.from('pay_schedules').select('id, covers_bills, frequency').eq('is_active', true),
+        supabase.from('pay_schedules').select('id, name, frequency').eq('is_active', true),
       ])
-      for (const r of [paychecks, categories, schedules]) if (r.error) throw r.error
-
-      const checks = (paychecks.data ?? []) as unknown as Paycheck[]
-      const ids = checks.map((p) => p.id)
-      const bills = ids.length
-        ? await supabase
-            .from('bill_instances')
-            .select('id, name, due_date, amount_cents, status, paycheck_id, category_id')
-            .in('paycheck_id', ids)
-            .neq('status', 'skipped')
-            .order('due_date')
-            .order('name')
-        : { data: [], error: null }
-      if (bills.error) throw bills.error
+      for (const r of [paychecks, schedules]) if (r.error) throw r.error
 
       setData({
         today,
-        from,
-        through,
-        paychecks: checks,
-        bills: bills.data ?? [],
-        transferCategoryIds: new Set((categories.data ?? []).filter((c) => c.kind === 'transfer').map((c) => c.id)),
-        poolScheduleId:
-          (schedules.data ?? []).find((s) => !s.covers_bills && s.frequency === 'manual')?.id ?? null,
+        month,
+        paychecks: (paychecks.data ?? []) as unknown as Paycheck[],
+        manualSchedule: (schedules.data ?? []).find((s) => s.frequency === 'manual') ?? null,
       })
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong loading your paychecks.')
     }
-  }, [])
+  }, [month])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect

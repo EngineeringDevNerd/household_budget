@@ -25,13 +25,13 @@ export type PreviewRow = {
 
 /** Which account a row belongs to is decided per group: a card number, an account name, or the whole file. */
 export function groupKey(row: ParsedRow, d: Detected): string {
-  if (d.format === 'capital_one' && row.card) return `card:${row.card}`
+  if ((d.format === 'capital_one' || d.format === 'capital_one_bank') && row.card) return `card:${row.card}`
   if (row.accountName) return `name:${row.accountName.toLowerCase()}`
   return 'file'
 }
 
 export function groupLabel(key: string): string {
-  if (key.startsWith('card:')) return `Card ending ${key.slice(5)}`
+  if (key.startsWith('card:')) return `Account or card ending ${key.slice(5)}`
   if (key.startsWith('name:')) return `“${key.slice(5)}” in the file`
   return 'This file'
 }

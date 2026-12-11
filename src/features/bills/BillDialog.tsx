@@ -8,6 +8,11 @@ import { pickable } from '../../lib/categories'
 type Props = {
   /** The bill you tapped. Leave it out to add a new bill. */
   bill?: Bill
+  /**
+   * Opened from the Recurring list: the bill is that bill's next unpaid
+   * month, every change applies from there on, and Delete becomes End.
+   */
+  recurringOnly?: boolean
   today: string
   accounts: Account[]
   categories: Category[]
@@ -26,7 +31,7 @@ type Scope = 'one' | 'future'
 // 20261127060000_edit_bills migration). So Save and Delete ask, every time,
 // whether the change is for this month only or for this and future months,
 // the way a calendar asks about a repeating event.
-export function BillDialog({ bill, today, accounts, categories, paySchedules, onClose, onSaved }: Props) {
+export function BillDialog({ bill, recurringOnly = false, today, accounts, categories, paySchedules, onClose, onSaved }: Props) {
   const rb = bill?.recurring_bills ?? null
   const isNew = !bill
   const payCheckSchedule = paySchedules.find((s) => s.covers_bills && s.frequency === 'biweekly')
@@ -46,7 +51,8 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
   const [isCardPayment, setIsCardPayment] = useState(Boolean(rb?.transfer_to_account_id))
   const [toAccountId, setToAccountId] = useState(rb?.transfer_to_account_id ?? '')
   const [isVariable, setIsVariable] = useState(rb?.is_variable ?? false)
-  const [payFrom, setPayFrom] = useState(rb?.pay_from ?? 'on_or_before')
+  // Bills aren't tied to paychecks any more; an old setting is kept as it was.
+  const payFrom = rb?.pay_from ?? 'on_or_before'
   const [startMonth, setStartMonth] = useState<string | null>(null)
 
   const [step, setStep] = useState<Step>('form')
@@ -138,8 +144,10 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
       )
     }
 
-    // A one-time bill has no future months to ask about.
+    // A one-time bill has no future months to ask about, and the Recurring
+    // list always means "from here on".
     if (!rb) return save('one')
+    if (recurringOnly) return save('future')
     setStep('save-scope')
   }
 
@@ -170,7 +178,11 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
     return run(() => db.rpc('delete_bill', { p_bill_instance_id: bill.id, p_scope: scope }))
   }
 
-  const title = isNew ? 'Add a bill' : step === 'delete' ? `Delete ${bill.name}?` : `Edit ${bill.name}`
+  const title = isNew
+    ? 'Add a bill'
+    : step === 'delete'
+      ? `${recurringOnly ? 'End' : 'Delete'} ${bill.name}?`
+      : `Edit ${bill.name}`
   const monthName = bill ? formatMonth(bill.bill_month).split(' ')[0] : ''
   // "Just November, or November and every month after?"
   const scopeQuestion = perPaycheck
@@ -191,7 +203,11 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
           <h2 id="bill-title">{title}</h2>
           {bill && (
             <p className="muted small">
-              {paid && bill.paid_date ? `Paid ${formatShortDate(bill.paid_date)}` : `Due ${formatShortDate(bill.due_date)}`}
+              {recurringOnly
+                ? `Changes apply from ${perPaycheck ? `the ${formatShortDate(bill.due_date)} payment` : monthName} on`
+                : paid && bill.paid_date
+                  ? `Paid ${formatShortDate(bill.paid_date)}`
+                  : `Due ${formatShortDate(bill.due_date)}`}
               {' · '}
               {rb ? (perPaycheck ? 'every payday' : 'monthly') : 'one time'}
             </p>
@@ -208,7 +224,7 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
                     ['per_paycheck', 'Every payday'],
                     ['once', 'One time'],
                   ] as const
-                ).map(([value, label]) => (
+                ).filter(([value]) => !(recurringOnly && value === 'once')).map(([value, label]) => (
                   <button
                     key={value}
                     type="button"
@@ -292,16 +308,6 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
                   </select>
                 </label>
 
-                {frequency === 'monthly' && (
-                  <label>
-                    Which paycheck covers it
-                    <select value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
-                      <option value="on_or_before">The last check on or before the due date</option>
-                      <option value="prev_month_last">The last check of the month before</option>
-                    </select>
-                  </label>
-                )}
-
                 <label className="check-label">
                   <input type="checkbox" checked={isVariable} onChange={(e) => setIsVariable(e.target.checked)} />
                   The amount changes from month to month
@@ -345,7 +351,7 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
             <p>Save the change for {scopeQuestion.charAt(0).toLowerCase() + scopeQuestion.slice(1)}</p>
             {templateOnlyChanged && (
               <p className="muted small">
-                You changed the paid-from account, the card payment, the paycheck rule or “amount changes”. Those can
+                You changed the paid-from account, the card payment or “amount changes”. Those can
                 only change for this and future {perPaycheck ? 'payments' : 'months'}.
               </p>
             )}
@@ -357,14 +363,20 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
 
         {step === 'delete' && bill && (
           <>
-            {rb && <p>{scopeQuestion}</p>}
+            {rb && !recurringOnly && <p>{scopeQuestion}</p>}
+            {recurringOnly && (
+              <p>
+                It stops from {perPaycheck ? `the ${formatShortDate(bill.due_date)} payment` : monthName} on. Months
+                already paid stay as history.
+              </p>
+            )}
             {paid && (
               <p className="warn small">
                 This one is already paid. Its payment stays in Transactions, because that money really left the account.
                 If the payment never happened, mark the bill not paid first.
               </p>
             )}
-            {rb && <p className="muted small">Earlier months stay as history.</p>}
+            {rb && !recurringOnly && <p className="muted small">Earlier months stay as history.</p>}
           </>
         )}
 
@@ -386,7 +398,7 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
             </div>
             {bill && (
               <button type="button" className="link danger-text" onClick={() => (setError(null), setStep('delete'))}>
-                Delete bill
+                {recurringOnly ? 'End this bill' : 'Delete bill'}
               </button>
             )}
           </>
@@ -408,7 +420,11 @@ export function BillDialog({ bill, today, accounts, categories, paySchedules, on
 
         {step === 'delete' && (
           <div className="scope-buttons">
-            {rb ? (
+            {recurringOnly ? (
+              <button type="button" className="danger" onClick={() => remove('future')} disabled={busy}>
+                {busy ? 'Ending…' : 'End bill'}
+              </button>
+            ) : rb ? (
               <>
                 <button type="button" className="danger" onClick={() => remove('one')} disabled={busy}>
                   {oneLabel}
