@@ -406,3 +406,6 @@ button.link.danger-text { color: var(--danger); }
 .grid-head .col-amount button.sort { text-align: right; }
 .bill.paid .col-date, .bill.paid .col-account { opacity: 0.6; }
 .ended { margin-top: 8px; }
+.pay-table { --cols: 64px minmax(0, 1fr) minmax(0, 1.1fr) 84px; }
+.pay-table .grid-open { padding: 11px 12px; }
+.pay-table .grid-head > span { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }

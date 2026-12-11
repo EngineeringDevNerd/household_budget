@@ -1,15 +1,28 @@
 import { useState, type FormEvent } from 'react'
 import { TopBar } from '../../components/TopBar'
-import { formatMonthDay, formatShortDate } from '../../lib/dates'
-import { formatCents, parseDollarsToCents } from '../../lib/money'
+import { addMonths, formatMonth, formatShortDate, monthStart, todayISO } from '../../lib/dates'
+import { centsToInput, formatCents, parseDollarsToCents } from '../../lib/money'
 import { supabase } from '../../lib/supabase'
-import { usePaychecks, type CheckBill, type Paycheck, type PaychecksData } from './usePaychecks'
+import { usePaychecks, type Paycheck, type PaychecksData } from './usePaychecks'
 
 const amountOf = (p: Paycheck) => p.actual_amount_cents ?? p.expected_amount_cents
 
 export function PaychecksPage() {
-  const { data, error, reload } = usePaychecks()
+  const [month, setMonth] = useState(() => monthStart(todayISO()))
+  const { data, error, reload } = usePaychecks(month)
+  const [editing, setEditing] = useState<Paycheck | null>(null)
   const header = <TopBar title="Paychecks" />
+  const monthSwitch = (
+    <div className="month-switch">
+      <button className="secondary" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}>
+        ‹
+      </button>
+      <span className="month-name">{formatMonth(month)}</span>
+      <button className="secondary" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}>
+        ›
+      </button>
+    </div>
+  )
 
   if (error) {
     return (
@@ -20,165 +33,118 @@ export function PaychecksPage() {
       </main>
     )
   }
-  if (!data) {
+  if (!data || data.month !== month) {
     return (
-      <main className="page">
+      <main className="page" aria-busy="true">
         {header}
-        <p className="muted">Loading…</p>
+        {monthSwitch}
+        <div className="skeleton" style={{ height: 90, marginBottom: 16 }} />
+        <div className="skeleton" style={{ height: 180 }} />
       </main>
     )
   }
 
-  const covering = data.paychecks.filter((p) => p.pay_schedules.covers_bills)
-  const pool = data.paychecks.filter((p) => !p.pay_schedules.covers_bills)
-  const isTransfer = (b: CheckBill) => data.transferCategoryIds.has(b.category_id ?? '')
-
-  // Each check's left-over rolls into the next one, starting from the first
-  // check on this page, so a short check shows whether earlier money covers it.
-  const base = covering.map((p) => {
-    const bills = data.bills.filter((b) => b.paycheck_id === p.id)
-    const billTotal = bills.filter((b) => !isTransfer(b)).reduce((t, b) => t + b.amount_cents, 0)
-    return { paycheck: p, bills, billTotal, left: amountOf(p) - billTotal }
-  })
-  const rows: Row[] = base.map((r, i) => {
-    const carriedIn = base.slice(0, i).reduce((t, x) => t + x.left, 0)
-    return { ...r, carriedIn, running: carriedIn + r.left }
-  })
+  const total = data.paychecks.reduce((t, p) => t + amountOf(p), 0)
+  const received = data.paychecks.filter((p) => p.received_on).reduce((t, p) => t + amountOf(p), 0)
+  // One subtotal per person's schedule.
+  const bySchedule = new Map<string, number>()
+  for (const p of data.paychecks) bySchedule.set(p.pay_schedules.name, (bySchedule.get(p.pay_schedules.name) ?? 0) + amountOf(p))
 
   return (
     <main className="page">
       {header}
-      <p className="muted small">
-        Each bill sits on the latest check on or before its due date. Use the menu on a bill to move it to another
-        check.
-      </p>
+      {monthSwitch}
 
-      {rows.length === 0 && <p className="muted">No paychecks yet. They appear once your pay schedule is set up.</p>}
+      <section className="card summary">
+        <div className="month-line">
+          <span>
+            Pay <strong>{formatCents(total)}</strong>
+          </span>
+          <span>
+            Received <strong className="ok">{formatCents(received)}</strong>
+          </span>
+        </div>
+        <p className="small">
+          {[...bySchedule.entries()].map(([name, cents]) => `${name} ${formatCents(cents)}`).join(' · ') ||
+            'No pay this month yet.'}
+        </p>
+      </section>
 
-      {rows.map((r) => (
-        <CheckCard key={r.paycheck.id} row={r} data={data} covering={covering} isTransfer={isTransfer} onChanged={reload} />
-      ))}
+      {data.paychecks.length > 0 && (
+        <div className="grid-table pay-table" role="table" aria-label="Paychecks">
+          <div className="grid-head" role="row">
+            <span role="columnheader">Date</span>
+            <span role="columnheader">Whose</span>
+            <span role="columnheader">Status</span>
+            <span role="columnheader" className="col-amount">
+              Amount
+            </span>
+          </div>
+          <ul className="grid-rows">
+            {data.paychecks.map((p) => {
+              const status = p.received_on
+                ? `Received ${formatShortDate(p.received_on)}`
+                : p.pay_date < data.today
+                  ? 'Not marked'
+                  : 'Expected'
+              return (
+                <li key={p.id} className="bill" role="row">
+                  <button className="grid-open" onClick={() => setEditing(p)} aria-label={`Edit pay on ${p.pay_date}`}>
+                    <span className="col-date" role="cell">
+                      {formatShortDate(p.pay_date)}
+                    </span>
+                    <span className="col-account" role="cell">
+                      {p.pay_schedules.name}
+                    </span>
+                    <span className={p.received_on ? 'small ok' : 'small muted'} role="cell">
+                      {status}
+                    </span>
+                    <span className="col-amount bill-amount" role="cell">
+                      {formatCents(amountOf(p))}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
 
-      <PoolSection pool={pool} data={data} onChanged={reload} />
+      <AddPay data={data} onAdded={reload} />
+
+      {editing && (
+        <PayDialog
+          paycheck={editing}
+          manual={editing.pay_schedules.frequency === 'manual'}
+          today={data.today}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+        />
+      )}
     </main>
   )
 }
 
-type Row = {
-  paycheck: Paycheck
-  bills: CheckBill[]
-  billTotal: number
-  left: number
-  carriedIn: number
-  running: number
-}
-
-function CheckCard({
-  row,
-  data,
-  covering,
-  isTransfer,
-  onChanged,
-}: {
-  row: Row
-  data: PaychecksData
-  covering: Paycheck[]
-  isTransfer: (b: CheckBill) => boolean
-  onChanged: () => void
-}) {
-  const { paycheck: p, bills, billTotal, left, carriedIn, running } = row
-  const [error, setError] = useState<string | null>(null)
-  const past = p.pay_date < data.today
-
-  async function move(bill: CheckBill, paycheckId: string) {
-    if (!supabase) return
-    const { error: updError } = await supabase
-      .from('bill_instances')
-      .update({ paycheck_id: paycheckId || null })
-      .eq('id', bill.id)
-    if (updError) return setError(updError.message)
-    onChanged()
-  }
-
-  return (
-    <section className="section">
-      <h2>
-        <span className="section-title">
-          <span>
-            {formatShortDate(p.pay_date)} · {p.pay_schedules.name}
-          </span>
-          <span className="muted">{formatCents(amountOf(p))}</span>
-        </span>
-      </h2>
-      <ul className="bills">
-        {bills.length === 0 && (
-          <li className="bill">
-            <span className="muted">No bills on this check.</span>
-          </li>
-        )}
-        {bills.map((b) => (
-          <li key={b.id} className={b.status === 'paid' ? 'bill paid' : 'bill'}>
-            <div className="bill-main">
-              <span className="bill-name">
-                {b.status === 'paid' && <span className="ok">✓ </span>}
-                {b.name}
-              </span>
-              <span className="muted small">
-                Due {formatMonthDay(b.due_date)}
-                {isTransfer(b) ? ' · card payment, not counted' : ''}
-              </span>
-            </div>
-            <select
-              className="move"
-              aria-label={`Move ${b.name} to another check`}
-              value={b.paycheck_id ?? ''}
-              onChange={(e) => move(b, e.target.value)}
-            >
-              {covering.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {formatMonthDay(c.pay_date)}
-                </option>
-              ))}
-            </select>
-            <span className="bill-amount">{formatCents(b.amount_cents)}</span>
-          </li>
-        ))}
-      </ul>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="check-totals small">
-        <span>Bills {formatCents(billTotal)}</span>
-        <span className={left < 0 ? 'danger-text' : 'ok'}>Left over {formatCents(left)}</span>
-      </div>
-      {carriedIn !== 0 && (
-        <div className="check-totals small muted">
-          <span>With {formatCents(carriedIn)} carried from earlier checks</span>
-          <span className={running < 0 ? 'danger-text' : undefined}>{formatCents(running)}</span>
-        </div>
-      )}
-      {past && !p.received_on && <p className="muted small">Not marked received.</p>}
-    </section>
-  )
-}
-
-function PoolSection({ pool, data, onChanged }: { pool: Paycheck[]; data: PaychecksData; onChanged: () => void }) {
+// Pay that isn't on a schedule (Sylvia's) is added by hand.
+function AddPay({ data, onAdded }: { data: PaychecksData; onAdded: () => void }) {
   const [date, setDate] = useState(data.today)
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const total = pool.reduce((t, p) => t + amountOf(p), 0)
+  if (!data.manualSchedule) return null
+  const schedule = data.manualSchedule
 
   async function add(e: FormEvent) {
     e.preventDefault()
-    if (!supabase || !data.poolScheduleId) return
+    if (!supabase) return
     const cents = parseDollarsToCents(amount)
     if (cents === null || cents <= 0) return setError('Enter an amount, like 390 or 390.50.')
     setBusy(true)
     const { error: insError } = await supabase.from('paychecks').insert({
-      pay_schedule_id: data.poolScheduleId,
+      pay_schedule_id: schedule.id,
       pay_date: date,
       expected_amount_cents: cents,
       actual_amount_cents: cents,
@@ -186,50 +152,17 @@ function PoolSection({ pool, data, onChanged }: { pool: Paycheck[]; data: Payche
     })
     setBusy(false)
     if (insError) {
-      return setError(
-        insError.code === '23505' ? 'There’s already pay entered for that day. Remove it first to change it.' : insError.message,
-      )
+      return setError(insError.code === '23505' ? 'There’s already pay entered for that day. Tap it to change it.' : insError.message)
     }
     setAmount('')
     setError(null)
-    onChanged()
+    onAdded()
   }
 
-  async function remove(p: Paycheck) {
-    if (!supabase) return
-    const { error: delError } = await supabase.from('paychecks').delete().eq('id', p.id)
-    if (delError) return setError(delError.message)
-    onChanged()
-  }
-
-  if (!data.poolScheduleId) return null
   return (
     <section className="section">
-      <h2>
-        <span className="section-title">
-          <span>Sylvia’s pay (into the pool)</span>
-          <span className="muted">{formatCents(total)}</span>
-        </span>
-      </h2>
-      <ul className="bills">
-        {pool.length === 0 && (
-          <li className="bill">
-            <span className="muted">Nothing entered for these two months yet.</span>
-          </li>
-        )}
-        {pool.map((p) => (
-          <li key={p.id} className="bill">
-            <div className="bill-main">
-              <span className="bill-name">{formatShortDate(p.pay_date)}</span>
-            </div>
-            <span className="bill-amount">{formatCents(amountOf(p))}</span>
-            <button className="link small" onClick={() => remove(p)} aria-label={`Remove pay from ${p.pay_date}`}>
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form className="form pool-form" onSubmit={add}>
+      <h2>Add {schedule.name}</h2>
+      <form className="form card pool-form" onSubmit={add}>
         <div className="row-buttons">
           <label>
             Date
@@ -250,5 +183,106 @@ function PoolSection({ pool, data, onChanged }: { pool: Paycheck[]; data: Payche
         </button>
       </form>
     </section>
+  )
+}
+
+// Tap a check to record what actually came in, or remove hand-entered pay.
+function PayDialog({
+  paycheck: p,
+  manual,
+  today,
+  onClose,
+  onSaved,
+}: {
+  paycheck: Paycheck
+  manual: boolean
+  today: string
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [amount, setAmount] = useState(centsToInput(amountOf(p)))
+  const [received, setReceived] = useState(Boolean(p.received_on))
+  const [receivedOn, setReceivedOn] = useState(p.received_on ?? (p.pay_date <= today ? p.pay_date : today))
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!supabase) return
+    const cents = parseDollarsToCents(amount)
+    if (cents === null) return setError('Enter an amount, like 1850.00.')
+    setBusy(true)
+    const { error: updError } = await supabase
+      .from('paychecks')
+      .update({
+        actual_amount_cents: cents === p.expected_amount_cents && !manual ? null : cents,
+        ...(manual ? { expected_amount_cents: cents } : {}),
+        received_on: received ? receivedOn : null,
+      })
+      .eq('id', p.id)
+    setBusy(false)
+    if (updError) return setError(updError.message)
+    onSaved()
+  }
+
+  async function remove() {
+    if (!supabase) return
+    setBusy(true)
+    const { error: delError } = await supabase.from('paychecks').delete().eq('id', p.id)
+    setBusy(false)
+    if (delError) return setError(delError.message)
+    onSaved()
+  }
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <form
+        className="sheet form"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pay-title"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={save}
+      >
+        <div>
+          <h2 id="pay-title">
+            {p.pay_schedules.name} · {formatShortDate(p.pay_date)}
+          </h2>
+          {!manual && <p className="muted small">Expected {formatCents(p.expected_amount_cents)}</p>}
+        </div>
+        <label>
+          {manual ? 'Amount' : 'Amount received'}
+          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        </label>
+        <label className="check-label">
+          <input type="checkbox" checked={received} onChange={(e) => setReceived(e.target.checked)} />
+          Received
+        </label>
+        {received && (
+          <label>
+            Received on
+            <input type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} required />
+          </label>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="row-buttons">
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+        {manual && (
+          <button type="button" className="link danger-text" onClick={remove} disabled={busy}>
+            Remove this pay
+          </button>
+        )}
+      </form>
+    </div>
   )
 }
