@@ -1,4 +1,5 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { AuthGate } from './features/auth/AuthGate'
 import { AuthProvider } from './features/auth/AuthProvider'
 import { BillsBoard } from './features/bills/BillsBoard'
@@ -17,17 +18,19 @@ export default function App() {
     <AuthProvider>
       <AuthGate>
         <HashRouter>
-          <Routes>
-            <Route path="/" element={<BillsBoard />} />
-            <Route path="/paychecks" element={<PaychecksPage />} />
-            <Route path="/transactions" element={<TransactionsPage />} />
-            <Route path="/import" element={<ImportPage />} />
-            <Route path="/rules" element={<RulesPage />} />
-            <Route path="/categories" element={<CategoriesPage />} />
-            <Route path="/budget" element={<BudgetPage />} />
-            <Route path="/accounts" element={<AccountsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/" element={<BillsBoard />} />
+              <Route path="/paychecks" element={<PaychecksPage />} />
+              <Route path="/transactions" element={<TransactionsPage />} />
+              <Route path="/import" element={<ImportPage />} />
+              <Route path="/rules" element={<RulesPage />} />
+              <Route path="/categories" element={<CategoriesPage />} />
+              <Route path="/budget" element={<BudgetPage />} />
+              <Route path="/accounts" element={<AccountsPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </ErrorBoundary>
         </HashRouter>
       </AuthGate>
     </AuthProvider>
