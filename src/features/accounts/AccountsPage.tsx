@@ -265,8 +265,8 @@ function AccountDialog({
     const db = supabase
     const clean = name.trim()
     if (!clean) return setError('Give the account a name.')
-    const cardList = isCard ? parseCards(cards) : []
-    if (cardList === null) return setError('Card numbers are the last 4 digits of each card, like 1234, 5678.')
+    const cardList = parseCards(cards)
+    if (cardList === null) return setError('Enter the last 4 digits of each number, like 1234, 5678.')
     const cents = parseDollarsToCents(amount || '0')
     if (cents === null) return setError('Enter a balance, like 1250.00 (or 0).')
     const row = {
@@ -349,20 +349,20 @@ function AccountDialog({
                 </button>
               ))}
             </div>
-            {isCard && (
-              <label>
-                Card last 4s
-                <input
-                  inputMode="numeric"
-                  value={cards}
-                  onChange={(e) => setCards(e.target.value)}
-                  placeholder="1234, 5678"
-                />
-                <span className="muted small field-help">
-                  Imports use these to tell which card a charge was on. Add every card on the account.
-                </span>
-              </label>
-            )}
+            <label>
+              {isCard ? 'Card last 4s' : 'Account number last 4'}
+              <input
+                inputMode="numeric"
+                value={cards}
+                onChange={(e) => setCards(e.target.value)}
+                placeholder="1234, 5678"
+              />
+              <span className="muted small field-help">
+                {isCard
+                  ? 'Imports use these to tell which card a charge was on. Add every card on the account.'
+                  : 'Imports use this to pick the account by itself.'}
+              </span>
+            </label>
             <label>
               {isCard ? 'Amount owed at start' : 'Starting balance'}
               <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />

@@ -2,6 +2,10 @@
 //
 //   Capital One  Transaction Date, Posted Date, Card No., Description,
 //                Category, Debit, Credit   (amounts are always positive)
+//   Capital One  Account Number, Transaction Description, Transaction Date,
+//   bank         Transaction Type, Transaction Amount, Balance
+//                (checking and savings; amounts are positive and the type
+//                column, Debit or Credit, says which way the money went)
 //   Arvest       a line with the account name first, then
 //                Date, Account, Description, Check #, Category, Credit, Debit
 //                (Debit already has a minus sign), and a "Totals:" line last
@@ -10,7 +14,7 @@
 //
 // Anything else gets a best guess at the columns, which the person can fix.
 
-export type FormatId = 'capital_one' | 'arvest' | 'standard' | 'custom'
+export type FormatId = 'capital_one' | 'capital_one_bank' | 'arvest' | 'standard' | 'custom'
 
 export type Mapping = {
   date: number
@@ -20,6 +24,8 @@ export type Mapping = {
   /** …or separate money-out / money-in columns. The sign comes from the column, not the number. */
   debit?: number
   credit?: number
+  /** With amount: a Debit/Credit column that gives the sign, for banks that write every amount as positive. */
+  type?: number
   category?: number
   card?: number
   account?: number
@@ -39,7 +45,7 @@ export type ParsedRow = {
   description: string
   amountCents: number // signed: negative = money out
   bankCategory: string | null
-  card: string | null // last 4 digits, Capital One only
+  card: string | null // last 4 digits of the card or account (Capital One)
   accountName: string | null // standard layout only
 }
 
@@ -67,6 +73,21 @@ export function detectFormat(rows: string[][]): Detected | null {
           credit: col('credit'),
           category: col('category') >= 0 ? col('category') : undefined,
           card: col('card no.') >= 0 ? col('card no.') : undefined,
+        },
+      }
+    }
+    if (has('transaction description', 'transaction date', 'transaction type', 'transaction amount')) {
+      return {
+        format: 'capital_one_bank',
+        label: 'Capital One checking/savings',
+        headerIndex: i,
+        headers: rows[i],
+        mapping: {
+          date: col('transaction date'),
+          description: col('transaction description'),
+          amount: col('transaction amount'),
+          type: col('transaction type'),
+          card: col('account number') >= 0 ? col('account number') : undefined,
         },
       }
     }
@@ -161,6 +182,9 @@ export function parseRows(
     let cents: number | null
     if (m.amount !== undefined) {
       cents = parseAmountCents(cell(r, m.amount))
+      const type = norm(cell(r, m.type))
+      if (cents && type.startsWith('debit')) cents = -Math.abs(cents)
+      else if (cents && type.startsWith('credit')) cents = Math.abs(cents)
     } else {
       const moneyOut = parseAmountCents(cell(r, m.debit))
       const moneyIn = parseAmountCents(cell(r, m.credit))
@@ -174,7 +198,7 @@ export function parseRows(
       description: cell(r, m.description).replace(/\s+/g, ' '),
       amountCents: cents,
       bankCategory: cell(r, m.category) || null,
-      card: cell(r, m.card) || null,
+      card: lastFour(cell(r, m.card)),
       accountName: cell(r, m.account) || null,
     })
   })
@@ -216,4 +240,10 @@ export function parseAmountCents(s: string): number | null {
   const [whole, frac = ''] = t.split('.')
   const cents = Number(whole) * 100 + Number(frac.padEnd(2, '0'))
   return negative ? -cents : cents
+}
+
+/** "...0030", "XXXX8604" or "8604" -> "8604". Null if there aren't 4 digits. */
+function lastFour(s: string): string | null {
+  const digits = s.replace(/\D/g, '')
+  return digits.length >= 4 ? digits.slice(-4) : null
 }
