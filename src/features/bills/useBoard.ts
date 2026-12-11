@@ -14,8 +14,12 @@ export type Bill = Tables<'bill_instances'> & {
     | 'is_variable'
     | 'pay_from'
   > | null
-  /** The payment the app recorded when the bill was marked paid. */
-  transactions: Pick<Tables<'transactions'>, 'account_id' | 'amount_cents'>[]
+  /**
+   * The payment the app recorded when the bill was marked paid. A bill has at
+   * most one (transactions.bill_instance_id is unique), so the API returns a
+   * single object or null, not a list.
+   */
+  transactions: Pick<Tables<'transactions'>, 'account_id' | 'amount_cents'> | null
 }
 export type Account = Pick<Tables<'accounts'>, 'id' | 'name' | 'type' | 'is_active'>
 export type Category = Pick<Tables<'categories'>, 'id' | 'name' | 'kind' | 'is_active'>
@@ -106,7 +110,8 @@ export function useBoard(month: string) {
 
 /** The account a bill was paid from, or the one it's usually paid from. */
 export function billAccountId(b: Bill): string | null {
-  // A card payment has two halves; the money left from the one that went down.
-  const payment = b.transactions?.find((t) => t.amount_cents < 0) ?? b.transactions?.[0]
+  // Guard against either shape, in case the unique index ever changes.
+  const t = b.transactions as unknown
+  const payment = (Array.isArray(t) ? t[0] : t) as Bill['transactions']
   return payment?.account_id ?? b.recurring_bills?.default_account_id ?? null
 }
