@@ -8,6 +8,7 @@ import { ImportPage } from './features/import/ImportPage'
 import { RulesPage } from './features/rules/RulesPage'
 import { CategoriesPage } from './features/categories/CategoriesPage'
 import { BudgetPage } from './features/budget/BudgetPage'
+import { AccountsPage } from './features/accounts/AccountsPage'
 
 // Hash routing (/#/bills) because GitHub Pages can't rewrite deep links to
 // index.html; a refresh on /household_budget/bills would 404 otherwise.
@@ -24,6 +25,7 @@ export default function App() {
             <Route path="/rules" element={<RulesPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/budget" element={<BudgetPage />} />
+            <Route path="/accounts" element={<AccountsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </HashRouter>

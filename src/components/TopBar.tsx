@@ -47,6 +47,14 @@ export function TopBar({ title }: { title: string }) {
           </svg>
           Budget
         </NavLink>
+        <NavLink to="/accounts">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.5 9.5 12 4l8.5 5.5" />
+            <path d="M5.5 10v7M10 10v7M14 10v7M18.5 10v7" />
+            <path d="M3.5 20h17" />
+          </svg>
+          Accounts
+        </NavLink>
       </nav>
 
       {menuOpen && (

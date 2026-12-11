@@ -1,13 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { TopBar } from '../../components/TopBar'
 import { CategoryDot } from '../../components/CategoryDot'
-import { addMonths, formatMonth, formatMonthDay, formatShortDate, monthStart, todayISO } from '../../lib/dates'
-import { centsToInput, formatCents, parseDollarsToCents } from '../../lib/money'
-import { supabase } from '../../lib/supabase'
+import { addMonths, formatMonth, formatShortDate, monthStart, todayISO } from '../../lib/dates'
+import { formatCents } from '../../lib/money'
 import { TransactionDialog } from './TransactionDialog'
 import { useMatches } from '../matching/useMatches'
-import { isTransfer, useTransactions, type AccountBalance, type Txn, type TransactionsData } from './useTransactions'
+import { isTransfer, useTransactions, type Txn, type TransactionsData } from './useTransactions'
 
 const ALL = ''
 const NO_CATEGORY = 'none'
@@ -17,7 +16,6 @@ export function TransactionsPage() {
   const [accountFilter, setAccountFilter] = useState(ALL)
   const [categoryFilter, setCategoryFilter] = useState(ALL)
   const [editing, setEditing] = useState<Txn | 'new' | null>(null)
-  const [editingAccount, setEditingAccount] = useState<AccountBalance | null>(null)
   const { data, error, reload } = useTransactions(month)
   const { suggestions } = useMatches()
   const header = <TopBar title="Transactions" />
@@ -55,7 +53,6 @@ export function TransactionsPage() {
 
   function saved() {
     setEditing(null)
-    setEditingAccount(null)
     reload()
   }
 
@@ -133,10 +130,9 @@ export function TransactionsPage() {
         </section>
       ))}
 
-      <AccountsSection data={data} onEdit={setEditingAccount} />
       <p className="small">
         <Link to="/rules">Payee rules</Link> decide the payee name and category for imported transactions.{' '}
-        <Link to="/categories">Manage categories</Link>
+        <Link to="/categories">Manage categories</Link> · <Link to="/accounts">Accounts and balances</Link>
       </p>
 
       {editing && (
@@ -148,9 +144,6 @@ export function TransactionsPage() {
           onClose={() => setEditing(null)}
           onSaved={saved}
         />
-      )}
-      {editingAccount && (
-        <OpeningBalanceDialog account={editingAccount} onClose={() => setEditingAccount(null)} onSaved={saved} />
       )}
     </main>
   )
@@ -184,121 +177,5 @@ function TxnRow({ txn: t, data, onOpen }: { txn: Txn; data: TransactionsData; on
         </span>
       </button>
     </li>
-  )
-}
-
-function AccountsSection({ data, onEdit }: { data: TransactionsData; onEdit: (a: AccountBalance) => void }) {
-  const accounts = data.accounts.filter((a) => a.is_active)
-  return (
-    <details className="section accounts">
-      <summary>
-        <span className="section-title">
-          <span>
-            <span className="chevron">›</span> Account balances
-          </span>
-        </span>
-      </summary>
-      <p className="small">
-        Opening balance plus every transaction since. Tap an account to set its starting balance.
-      </p>
-      <ul className="bills">
-        {accounts.map((a) => (
-          <li key={a.id} className="bill">
-            <button className="txn-open" onClick={() => onEdit(a)} aria-label={`Set starting balance for ${a.name}`}>
-              <div className="bill-main">
-                <span className="bill-name">{a.name}</span>
-                <span className="muted small">Since {formatMonthDay(a.opening_balance_date)}</span>
-              </div>
-              <span className={a.balance_cents < 0 ? 'bill-amount danger-text' : 'bill-amount'}>
-                {balanceLabel(a)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
-  )
-}
-
-// A card's balance is negative when you owe on it; show that as "owe $X".
-function balanceLabel(a: AccountBalance): string {
-  if (a.type === 'credit') {
-    if (a.balance_cents < 0) return `Owe ${formatCents(-a.balance_cents)}`
-    if (a.balance_cents > 0) return `${formatCents(a.balance_cents)} credit`
-    return formatCents(0)
-  }
-  return formatCents(a.balance_cents)
-}
-
-function OpeningBalanceDialog({
-  account,
-  onClose,
-  onSaved,
-}: {
-  account: AccountBalance
-  onClose: () => void
-  onSaved: () => void
-}) {
-  const isCard = account.type === 'credit'
-  // Cards: you type what you owed (positive); it's stored negative.
-  const shown = isCard ? -account.opening_balance_cents : account.opening_balance_cents
-  const [amount, setAmount] = useState(centsToInput(Math.max(shown, 0)))
-  const [date, setDate] = useState(account.opening_balance_date)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!supabase) return
-    const cents = parseDollarsToCents(amount)
-    if (cents === null) return setError('Enter an amount, like 1250.00 (or 0).')
-    setBusy(true)
-    const { error: updError } = await supabase
-      .from('accounts')
-      .update({ opening_balance_cents: isCard ? -cents : cents, opening_balance_date: date })
-      .eq('id', account.id)
-    setBusy(false)
-    if (updError) return setError(updError.message)
-    onSaved()
-  }
-
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <form
-        className="sheet form"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="opening-title"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={onSubmit}
-      >
-        <h2 id="opening-title">{account.name}</h2>
-        <p className="muted small">
-          The balance at the start of the day you began tracking. Transactions before that date don’t count toward
-          the balance.
-        </p>
-        <label>
-          {isCard ? 'Amount owed' : 'Balance'}
-          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required />
-        </label>
-        <label>
-          As of
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="row-buttons">
-          <button type="button" className="secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </form>
-    </div>
   )
 }
