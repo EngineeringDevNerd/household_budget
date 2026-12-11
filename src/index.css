@@ -359,3 +359,50 @@ button.link.danger-text { color: var(--danger); }
 
 /* ---------- Confetti ---------- */
 .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 40; }
+
+/* ---------- Tables (Bills, Recurring, Budget) ---------- */
+/* Rows are lists laid out on a shared grid so the columns line up with the
+   header, and each bill row can still swipe to pay. */
+.view-switch { margin-bottom: 4px; }
+.table-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.table-tools .segmented { flex: 1; max-width: 260px; }
+.table-tools .segmented button { padding: 7px 10px; font-size: 0.85rem; }
+.table-tools > button { padding: 9px 14px; font-size: 0.9rem; white-space: nowrap; }
+.grid-table {
+  --cols: minmax(0, 1fr) 52px minmax(0, 76px) 78px;
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+  margin-bottom: 16px; font-size: 0.9rem;
+}
+.bill-table { --lead: 26px; }
+.grid-table .col-check { width: 26px; flex: none; display: grid; place-items: center; }
+.grid-head, .grid-open { display: grid; grid-template-columns: var(--cols); column-gap: 8px; align-items: center; }
+.bill-table .grid-head { grid-template-columns: var(--lead) var(--cols); padding: 8px 12px; }
+.grid-head { padding: 8px 12px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
+.grid-head button.sort {
+  background: none; padding: 0; color: var(--muted); font-size: 0.72rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; text-align: inherit; width: 100%;
+}
+.grid-head [aria-sort='ascending'] button.sort, .grid-head [aria-sort='descending'] button.sort { color: var(--accent); }
+.grid-group {
+  display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px 6px;
+  font-size: 0.8rem; font-weight: 700; border-top: 1px solid var(--border);
+}
+.grid-group:first-child { border-top: 0; }
+.grid-group > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.grid-rows { list-style: none; margin: 0; padding: 0; }
+.grid-rows > .bill { padding: 0; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); display: block; }
+.grid-table .swipe-face { gap: 8px; padding: 8px 12px; }
+.grid-open {
+  flex: 1; min-width: 0; width: 100%; background: none; color: inherit; padding: 0; border-radius: 0;
+  text-align: left; font: inherit; font-weight: 400;
+}
+.recurring-table .grid-open { padding: 10px 12px; }
+.grid-table .check { width: 26px; height: 26px; }
+.col-name { display: flex; flex-direction: column; min-width: 0; }
+.col-name .small { font-size: 0.75rem; }
+.col-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.col-account { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; }
+.col-amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid-head .col-amount button.sort { text-align: right; }
+.bill.paid .col-date, .bill.paid .col-account { opacity: 0.6; }
+.ended { margin-top: 8px; }

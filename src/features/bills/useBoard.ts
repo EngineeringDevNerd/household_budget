@@ -14,22 +14,32 @@ export type Bill = Tables<'bill_instances'> & {
     | 'is_variable'
     | 'pay_from'
   > | null
-  paycheck: Pick<Tables<'paychecks'>, 'pay_date'> | null
+  /** The payment the app recorded when the bill was marked paid. */
+  transactions: Pick<Tables<'transactions'>, 'account_id' | 'amount_cents'>[]
 }
-export type Account = Pick<Tables<'accounts'>, 'id' | 'name' | 'type'>
+export type Account = Pick<Tables<'accounts'>, 'id' | 'name' | 'type' | 'is_active'>
 export type Category = Pick<Tables<'categories'>, 'id' | 'name' | 'kind' | 'is_active'>
 export type PaySchedule = Pick<Tables<'pay_schedules'>, 'id' | 'name' | 'frequency' | 'covers_bills'>
 
 export type BoardData = {
   today: string
+  month: string
+  /** The month's bills, plus (when looking at this month) older ones still unpaid. */
   bills: Bill[]
+  /** Every account, hidden ones too, so old bills can still name theirs. */
+  allAccounts: Account[]
+  /** Accounts you can pick when paying or editing a bill. */
   accounts: Account[]
   categories: Category[]
   paySchedules: PaySchedule[]
-  nextPayday: string | null
+  /** Everyone's pay this month: the actual amount once it's in, otherwise the expected one. */
+  income: number
 }
 
-export function useBoard() {
+export const BILL_SELECT =
+  '*, recurring_bills(last_account_id, default_account_id, due_day, frequency, transfer_to_account_id, is_variable, pay_from), transactions!transactions_bill_instance_id_fkey(account_id, amount_cents)'
+
+export function useBoard(month: string) {
   const [data, setData] = useState<BoardData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -39,51 +49,51 @@ export function useBoard() {
     const thisMonth = monthStart(today)
     const nextMonth = addMonths(today, 1)
     try {
-      // Make sure this month's and next month's bills and paychecks exist.
-      // Safe to repeat: it only adds what's missing.
-      for (const m of [thisMonth, nextMonth]) {
+      // Make sure this month's and next month's bills exist, and the month
+      // you're looking at if it's further ahead. Past months are left as
+      // they were. Safe to repeat: it only adds what's missing.
+      const fill = new Set([thisMonth, nextMonth])
+      if (month > nextMonth) fill.add(month)
+      for (const m of fill) {
         const { error: genError } = await supabase.rpc('generate_month', { p_month: m })
         if (genError) throw genError
       }
 
-      const [bills, accounts, categories, payday, schedules] = await Promise.all([
-        supabase
-          .from('bill_instances')
-          .select(
-            '*, recurring_bills(last_account_id, default_account_id, due_day, frequency, transfer_to_account_id, is_variable, pay_from), paycheck:paychecks!bill_instances_paycheck_id_fkey(pay_date)',
-          )
-          // This month and next, plus anything older that's still unpaid.
-          .or(`due_date.gte.${thisMonth},status.eq.due`)
-          .lte('due_date', monthEnd(nextMonth))
-          .neq('status', 'skipped')
-          .order('due_date')
-          .order('name'),
-        supabase.from('accounts').select('id, name, type').eq('is_active', true).order('sort_order').order('name'),
+      let billsQuery = supabase.from('bill_instances').select(BILL_SELECT).neq('status', 'skipped')
+      billsQuery =
+        month === thisMonth
+          ? billsQuery.or(`bill_month.eq.${month},and(status.eq.due,due_date.lt.${month})`)
+          : billsQuery.eq('bill_month', month)
+
+      const [bills, accounts, categories, schedules, pay] = await Promise.all([
+        billsQuery.order('due_date').order('name'),
+        supabase.from('accounts').select('id, name, type, is_active').order('sort_order').order('name'),
         supabase.from('categories').select('id, name, kind, is_active').order('name'),
+        supabase.from('pay_schedules').select('id, name, frequency, covers_bills').eq('is_active', true).order('name'),
         supabase
           .from('paychecks')
-          .select('pay_date, pay_schedules!inner(covers_bills)')
-          .eq('pay_schedules.covers_bills', true)
-          .gt('pay_date', today)
-          .order('pay_date')
-          .limit(1),
-        supabase.from('pay_schedules').select('id, name, frequency, covers_bills').eq('is_active', true).order('name'),
+          .select('expected_amount_cents, actual_amount_cents')
+          .gte('pay_date', month)
+          .lte('pay_date', monthEnd(month)),
       ])
-      for (const r of [bills, accounts, categories, payday, schedules]) if (r.error) throw r.error
+      for (const r of [bills, accounts, categories, schedules, pay]) if (r.error) throw r.error
 
+      const allAccounts = accounts.data ?? []
       setData({
         today,
+        month,
         bills: (bills.data ?? []) as unknown as Bill[],
-        accounts: accounts.data ?? [],
+        allAccounts,
+        accounts: allAccounts.filter((a) => a.is_active),
         categories: categories.data ?? [],
         paySchedules: schedules.data ?? [],
-        nextPayday: payday.data?.[0]?.pay_date ?? null,
+        income: (pay.data ?? []).reduce((t, p) => t + (p.actual_amount_cents ?? p.expected_amount_cents), 0),
       })
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong loading your bills.')
     }
-  }, [])
+  }, [month])
 
   useEffect(() => {
     // Loading from the server on mount is exactly what an effect is for.
@@ -92,4 +102,11 @@ export function useBoard() {
   }, [load])
 
   return { data, error, reload: load }
+}
+
+/** The account a bill was paid from, or the one it's usually paid from. */
+export function billAccountId(b: Bill): string | null {
+  // A card payment has two halves; the money left from the one that went down.
+  const payment = b.transactions?.find((t) => t.amount_cents < 0) ?? b.transactions?.[0]
+  return payment?.account_id ?? b.recurring_bills?.default_account_id ?? null
 }
